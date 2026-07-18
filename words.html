@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Marginal — watches your page for red underlines</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600;700&family=Caveat:wght@500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.0.4/tesseract.min.js"></script>
+<style>
+  :root{
+    --paper: #F6F1E5;
+    --ink: #1C2541;
+    --ink-soft: #4A4F63;
+    --pen: #A8281C;
+    --pen-soft: #C8493B;
+    --ochre: #D9A441;
+    --line: rgba(28,37,65,0.14);
+    --shadow: 0 12px 30px rgba(28,37,65,0.14);
+  }
+  *{ box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background: var(--paper);
+    background-image: radial-gradient(circle at 1px 1px, rgba(28,37,65,0.05) 1px, transparent 1px);
+    background-size: 22px 22px;
+    color: var(--ink);
+    font-family: 'Inter', sans-serif;
+    display:flex;
+    justify-content:center;
+    min-height:100%;
+  }
+  .app{ width:100%; max-width:480px; min-height:100vh; display:flex; flex-direction:column; position:relative; }
+
+  header{
+    padding: 22px 22px 14px;
+    display:flex; align-items:baseline; gap:10px;
+    border-bottom: 1px solid var(--line);
+  }
+  header .wordmark{ font-family:'Fraunces', serif; font-weight:600; font-size:22px; letter-spacing:-0.01em; }
+  header .wordmark em{ font-style: italic; color: var(--pen); }
+  header .tag{ font-family:'Caveat', cursive; font-size:16px; color: var(--ink-soft); transform: rotate(-2deg); }
+
+  .screen{ flex:1; display:none; flex-direction:column; }
+  .screen.active{ display:flex; }
+
+  /* ---------- Intro ---------- */
+  #intro{ padding: 28px 24px 40px; justify-content:space-between; }
+  .intro-hero{ padding-top: 18px; }
+  .intro-hero h1{ font-family:'Fraunces', serif; font-weight:400; font-size: 32px; line-height:1.16; margin:0 0 14px; }
+  .intro-hero h1 .u{ position:relative; font-style: italic; font-weight:500; }
+  .intro-hero h1 .u::after{
+    content:""; position:absolute; left:-2%; right:-2%; bottom:-2px; height:8px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='10' viewBox='0 0 120 10'%3E%3Cpath d='M2 6 C 20 2, 40 9, 60 5 C 80 1, 100 8, 118 4' stroke='%23A8281C' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") repeat-x;
+    background-size: 60px 10px;
+  }
+  .intro-hero p{ font-size:15.5px; line-height:1.55; color: var(--ink-soft); max-width: 36ch; }
+  .how{ display:flex; flex-direction:column; gap:14px; margin-top: 24px; }
+  .how-step{ display:flex; gap:14px; align-items:flex-start; }
+  .how-step .n{
+    font-family:'Fraunces', serif; font-size:14px; width:26px; height:26px; border-radius:50%;
+    border:1.5px solid var(--pen); color:var(--pen); display:flex; align-items:center; justify-content:center; flex-shrink:0;
+  }
+  .how-step p{ margin:2px 0 0; font-size:14.5px; color: var(--ink-soft); line-height:1.4; }
+  .how-step b{ color: var(--ink); font-weight:600; }
+  .setup-note{
+    margin-top:22px; padding:14px 16px; background: rgba(217,164,65,0.16);
+    border-radius:12px; font-size:13.5px; line-height:1.5; color: var(--ink-soft);
+    display:flex; gap:10px;
+  }
+  .setup-note b{ color: var(--ink); }
+
+  .btn{
+    border:none; cursor:pointer; font-family:'Inter', sans-serif; font-weight:600; font-size:15px;
+    border-radius: 100px; padding: 16px 24px; display:flex; align-items:center; justify-content:center; gap:8px;
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .btn:active{ transform: scale(0.97); }
+  .btn-primary{ background: var(--ink); color: var(--paper); box-shadow: var(--shadow); width:100%; }
+  .btn-ghost{ background: transparent; color: var(--ink-soft); border: 1px solid var(--line); }
+  .foot-note{ text-align:center; font-size:12.5px; color: var(--ink-soft); opacity:0.75; margin-top:12px; }
+
+  /* ---------- Watch screen ---------- */
+  #watch{ background:#0e1420; }
+  .cam-wrap{ position:relative; flex:1; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  video{ width:100%; height:100%; object-fit:cover; display:block; }
+  canvas.hidden{ display:none; }
+  .frame-guides{ position:absolute; inset:20px; pointer-events:none; border-radius: 18px; }
+  .corner{ position:absolute; width:26px; height:26px; border-color: var(--ochre); border-style: solid; transition: border-color .3s ease; }
+  .corner.tl{ top:0; left:0; border-width:3px 0 0 3px; border-top-left-radius:10px; }
+  .corner.tr{ top:0; right:0; border-width:3px 3px 0 0; border-top-right-radius:10px; }
+  .corner.bl{ bottom:0; left:0; border-width:0 0 3px 3px; border-bottom-left-radius:10px; }
+  .corner.br{ bottom:0; right:0; border-width:0 3px 3px 0; border-bottom-right-radius:10px; }
+  .frame-guides.spotted .corner{ border-color: var(--pen-soft); }
+
+  .status-pill{
+    position:absolute; top:16px; left:50%; transform: translateX(-50%);
+    background: rgba(20,33,61,0.82); color: var(--paper); font-size:13px;
+    padding: 8px 16px; border-radius:100px; display:flex; align-items:center; gap:9px;
+    backdrop-filter: blur(4px); white-space:nowrap; transition: background .25s ease;
+  }
+  .status-pill.found{ background: rgba(168,40,28,0.88); }
+  .dot{ width:8px; height:8px; border-radius:50%; background: var(--ochre); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse{ 0%,100%{ opacity:1; transform:scale(1);} 50%{ opacity:.4; transform:scale(0.7);} }
+
+  .toast{
+    position:absolute; left:50%; bottom:96px; transform: translateX(-50%) translateY(12px);
+    background: var(--paper); color: var(--ink); padding: 12px 18px; border-radius:14px;
+    box-shadow: var(--shadow); font-size:14px; display:flex; align-items:center; gap:10px;
+    opacity:0; pointer-events:none; transition: opacity .25s ease, transform .25s ease;
+    max-width: calc(100% - 48px);
+  }
+  .toast.show{ opacity:1; transform: translateX(-50%) translateY(0); }
+  .toast .tw{ font-family:'Fraunces', serif; font-style:italic; font-weight:600; color: var(--pen); }
+
+  .cam-controls{
+    padding: 18px 24px calc(22px + env(safe-area-inset-bottom));
+    background:#0e1420; display:flex; align-items:center; justify-content:space-between; gap:14px;
+  }
+  .cam-controls .btn-ghost{ color: rgba(246,241,229,0.85); border-color: rgba(246,241,229,0.3); padding: 12px 18px; font-size:13.5px; flex:0 0 auto; }
+  .cam-controls .btn-scan{
+    flex:1; background: var(--pen); color:#fff; box-shadow:none;
+  }
+
+  /* ---------- Notes drawer ---------- */
+  #notes-drawer{
+    position:fixed; left:50%; transform: translateX(-50%) translateY(100%); bottom:0;
+    width:100%; max-width:480px; max-height:78vh; background: var(--paper);
+    border-radius: 20px 20px 0 0; box-shadow: 0 -12px 40px rgba(0,0,0,0.35);
+    display:flex; flex-direction:column; transition: transform .32s cubic-bezier(.2,.8,.2,1); z-index: 50;
+  }
+  #notes-drawer.open{ transform: translateX(-50%) translateY(0); }
+  .drawer-handle{ width:38px; height:4px; border-radius:4px; background: var(--line); margin: 10px auto 6px; }
+  .drawer-head{ display:flex; justify-content:space-between; align-items:center; padding: 4px 20px 12px; border-bottom: 1px solid var(--line); }
+  .drawer-head h2{ font-family:'Fraunces', serif; font-weight:500; font-size:17px; margin:0; }
+  .drawer-close{ background:none; border:none; cursor:pointer; color: var(--ink-soft); font-size:14px; padding:6px; }
+  .notes-list{ overflow-y:auto; padding: 6px 20px 26px; display:flex; flex-direction:column; }
+  .note{ padding: 16px 0; border-bottom: 1px dashed var(--line); }
+  .note:last-child{ border-bottom:none; }
+  .note-word{ font-family:'Fraunces', serif; font-style: italic; font-weight:600; font-size:19px; color: var(--pen); margin: 0 0 6px; }
+  .note-body{ font-size:14.5px; line-height:1.55; color: var(--ink); margin:0; }
+  .note-body.loading{ color: var(--ink-soft); font-style:italic; }
+  .note-body.err{ color: var(--pen-soft); }
+  .empty-notes{ padding: 30px 4px; text-align:center; color: var(--ink-soft); font-size:14px; }
+
+  .notes-tab{
+    position:fixed; left:50%; transform:translateX(-50%); bottom: 18px; max-width:480px; width: calc(100% - 40px);
+    background: var(--ink); color: var(--paper); border:none; border-radius:100px; padding:14px 20px;
+    display:flex; align-items:center; justify-content:space-between; box-shadow: var(--shadow); cursor:pointer;
+    z-index:40; font-family:'Inter'; font-size:14px; font-weight:600;
+  }
+  .notes-tab .count{ background: var(--pen); color:#fff; border-radius:100px; padding: 2px 9px; font-size:12.5px; }
+
+  .hidden{ display:none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="wordmark">Marginal<em>.</em></div>
+    <div class="tag">meet your margin notes</div>
+  </header>
+
+  <!-- INTRO -->
+  <section id="intro" class="screen active">
+    <div class="intro-hero">
+      <h1>Underline in <span class="u">red</span>.<br>It explains as you go.</h1>
+      <p>Prop your phone over the page. Keep writing and underlining normally — every time it spots a fresh red underline, it quietly looks up the word and drops a note for you.</p>
+      <div class="how">
+        <div class="how-step"><div class="n">1</div><p><b>Prop up</b> your phone over the page — no need to hold it.</p></div>
+        <div class="how-step"><div class="n">2</div><p><b>Underline</b> in red pen as you normally would.</p></div>
+        <div class="how-step"><div class="n">3</div><p><b>Glance at your notes</b> whenever you want — they collect automatically.</p></div>
+      </div>
+      <div class="setup-note">📐 <span><b>Setup tip:</b> lean your phone against a mug, book, or stand so the camera looks down at the page. A steady view works far better than holding it.</span></div>
+    </div>
+    <div>
+      <button class="btn btn-primary" id="start-btn">Start watching</button>
+      <div class="foot-note" id="intro-note">Runs right in your browser — nothing to install.</div>
+    </div>
+  </section>
+
+  <!-- WATCH -->
+  <section id="watch" class="screen">
+    <div class="cam-wrap">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="frame-guides" id="frame-guides">
+        <div class="corner tl"></div><div class="corner tr"></div>
+        <div class="corner bl"></div><div class="corner br"></div>
+      </div>
+      <div class="status-pill" id="status-pill"><div class="dot"></div><span id="status-text">Watching for red underlines…</span></div>
+      <div class="toast" id="toast"><span>Found:</span><span class="tw" id="toast-word"></span></div>
+    </div>
+    <div class="cam-controls">
+      <button class="btn btn-ghost" id="stop-btn">Stop</button>
+      <button class="btn btn-scan" id="scan-now-btn">Scan now</button>
+    </div>
+  </section>
+
+  <canvas id="frame-canvas" class="hidden"></canvas>
+  <canvas id="detect-canvas" class="hidden"></canvas>
+  <canvas id="crop-canvas" class="hidden"></canvas>
+</div>
+
+<button class="notes-tab hidden" id="notes-tab">
+  <span>Your notes</span>
+  <span class="count" id="notes-count">0</span>
+</button>
+
+<div id="notes-drawer">
+  <div class="drawer-handle"></div>
+  <div class="drawer-head">
+    <h2>Margin notes</h2>
+    <button class="drawer-close" id="drawer-close">Close</button>
+  </div>
+  <div class="notes-list" id="notes-list">
+    <div class="empty-notes">Words you underline will show up here automatically.</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const $ = (id) => document.getElementById(id);
+  const screens = { intro: $('intro'), watch: $('watch') };
+  function showScreen(name){
+    Object.values(screens).forEach(s => s.classList.remove('active'));
+    screens[name].classList.add('active');
+  }
+
+  const video = $('video');
+  const frameCanvas = $('frame-canvas');
+  const detectCanvas = $('detect-canvas');
+  const cropCanvas = $('crop-canvas');
+  const statusPill = $('status-pill');
+  const statusText = $('status-text');
+  const frameGuides = $('frame-guides');
+  const toast = $('toast');
+  const toastWord = $('toast-word');
+
+  let stream = null;
+  let ocrWorker = null;
+  let watchTimer = null;
+  let busy = false;
+  let notes = [];
+  let recentLines = [];    // candidates being tracked for stability: {x0,x1,y,seenCount}
+  let processedLines = []; // confirmed / already-handled lines: {x0,x1,y}
+  const TICK_MS = 1500;
+  const STABILITY_TICKS = 2;
+
+  // ---------- Start / stop ----------
+  $('start-btn').addEventListener('click', async () => {
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false
+      });
+      video.srcObject = stream;
+      await video.play().catch(()=>{});
+      showScreen('watch');
+      recentLines = [];
+      processedLines = [];
+      setStatus('Watching for red underlines…', false);
+      if(!ocrWorker){
+        setStatus('Warming up…', false);
+        ocrWorker = await Tesseract.createWorker('eng');
+      }
+      setStatus('Watching for red underlines…', false);
+      startLoop();
+    }catch(err){
+      $('intro-note').textContent = "Couldn't access your camera — check your browser's camera permission and try again.";
+      $('intro-note').style.color = '#A8281C';
+    }
+  });
+
+  $('stop-btn').addEventListener('click', () => {
+    stopLoop();
+    if(stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
+    showScreen('intro');
+  });
+
+  $('scan-now-btn').addEventListener('click', () => { tick(true); });
+
+  function startLoop(){
+    stopLoop();
+    watchTimer = setInterval(() => tick(false), TICK_MS);
+  }
+  function stopLoop(){
+    if(watchTimer){ clearInterval(watchTimer); watchTimer = null; }
+  }
+
+  function setStatus(text, found){
+    statusText.textContent = text;
+    statusPill.classList.toggle('found', !!found);
+    frameGuides.classList.toggle('spotted', !!found);
+  }
+
+  function showToast(word){
+    toastWord.textContent = word;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2400);
+  }
+
+  // ---------- Main loop tick ----------
+  async function tick(forced){
+    if(busy || !stream) return;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if(!vw || !vh) return;
+    busy = true;
+    try{
+      frameCanvas.width = vw; frameCanvas.height = vh;
+      const fctx = frameCanvas.getContext('2d');
+      fctx.drawImage(video, 0, 0, vw, vh);
+
+      const lines = detectRedLines(frameCanvas, vw, vh);
+
+      if(lines.length === 0){
+        decayRecent();
+        if(!forced) setStatus('Watching for red underlines…', false);
+      }else{
+        setStatus(`Spotted ${lines.length} red mark${lines.length>1?'s':''} — confirming…`, true);
+      }
+
+      // update stability tracking
+      const stillFresh = [];
+      for(const line of lines){
+        if(overlapsAny(line, processedLines)) continue; // already handled
+        let match = recentLines.find(r => sameLine(r, line));
+        if(match){
+          match.x0 = line.x0; match.x1 = line.x1; match.y = line.y;
+          match.seenCount += 1;
+        }else{
+          match = { ...line, seenCount: 1 };
+          recentLines.push(match);
+        }
+        stillFresh.push(match);
+      }
+      recentLines = stillFresh;
+
+      const ready = recentLines.filter(r => r.seenCount >= STABILITY_TICKS);
+      if(forced && recentLines.length > 0 && ready.length === 0){
+        // user asked for an immediate scan — don't make them wait for two ticks
+        ready.push(...recentLines);
+      }
+
+      for(const line of ready){
+        processedLines.push({ x0: line.x0, x1: line.x1, y: line.y });
+        recentLines = recentLines.filter(r => r !== line);
+        await processLine(frameCanvas, vw, vh, line);
+      }
+
+      if(ready.length === 0 && lines.length === 0){
+        setStatus('Watching for red underlines…', false);
+      }
+    }catch(err){
+      // stay silent — next tick will retry
+    }
+    busy = false;
+  }
+
+  function decayRecent(){
+    // if a candidate line hasn't been seen for a while it was probably just pen movement; drop it
+    recentLines = recentLines.filter(r => r.seenCount >= STABILITY_TICKS);
+  }
+
+  function sameLine(a, b){
+    const overlapX = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+    const minWidth = Math.min(a.x1 - a.x0, b.x1 - b.x0);
+    return overlapX > minWidth * 0.5 && Math.abs(a.y - b.y) < 14;
+  }
+  function overlapsAny(line, list){
+    return list.some(p => sameLine(p, line));
+  }
+
+  // ---------- Crop + OCR a confirmed line, then explain the matched word ----------
+  async function processLine(sourceCanvas, vw, vh, line){
+    const padX = 14, wordBandAbove = 46, padBelow = 10;
+    const cx0 = Math.max(0, line.x0 - padX);
+    const cx1 = Math.min(vw, line.x1 + padX);
+    const cy0 = Math.max(0, line.y - wordBandAbove);
+    const cy1 = Math.min(vh, line.y + padBelow);
+    const cw = Math.round(cx1 - cx0), ch = Math.round(cy1 - cy0);
+    if(cw < 12 || ch < 12) return;
+
+    cropCanvas.width = cw; cropCanvas.height = ch;
+    const cctx = cropCanvas.getContext('2d');
+    cctx.drawImage(sourceCanvas, cx0, cy0, cw, ch, 0, 0, cw, ch);
+    const cropUrl = cropCanvas.toDataURL('image/jpeg', 0.92);
+
+    let word = null;
+    try{
+      const { data } = await ocrWorker.recognize(cropUrl);
+      const lineLocal = { x0: line.x0 - cx0, x1: line.x1 - cx0, y: line.y - cy0 };
+      word = pickBestWord(data.words || [], lineLocal);
+    }catch(err){ word = null; }
+
+    if(word){
+      showToast(word);
+      addNote(word);
+    }
+  }
+
+  function pickBestWord(words, line){
+    let best = null, bestScore = 0;
+    words.forEach(w => {
+      const text = (w.text || '').trim();
+      if(!text || text.length < 2 || !/[a-zA-Z]/.test(text)) return;
+      const { x0, y0, x1, y1 } = w.bbox;
+      const width = x1 - x0;
+      if(width <= 0) return;
+      const overlap = Math.min(x1, line.x1) - Math.max(x0, line.x0);
+      if(overlap <= width * 0.35) return;
+      if(line.y < y1 - 8 || line.y > y1 + 34) return;
+      const score = overlap / width;
+      if(score > bestScore){ bestScore = score; best = text; }
+    });
+    return best;
+  }
+
+  // ---------- Red line detection (works on any canvas source) ----------
+  function detectRedLines(sourceCanvas, srcW, srcH){
+    const maxW = 640; // smaller for speed since this runs every tick
+    const scale = Math.min(1, maxW / srcW);
+    const w = Math.max(1, Math.round(srcW * scale));
+    const h = Math.max(1, Math.round(srcH * scale));
+
+    detectCanvas.width = w; detectCanvas.height = h;
+    const ctx = detectCanvas.getContext('2d');
+    ctx.drawImage(sourceCanvas, 0, 0, w, h);
+    const px = ctx.getImageData(0, 0, w, h).data;
+
+    const isRed = new Uint8Array(w * h);
+    for(let i = 0; i < w * h; i++){
+      const r = px[i*4], g = px[i*4+1], b = px[i*4+2];
+      if(r > 100 && (r - g) > 40 && (r - b) > 25 && g < 170 && b < 170){
+        isRed[i] = 1;
+      }
+    }
+
+    const parent = new Int32Array(w * h).fill(-1);
+    function find(x){
+      let root = x;
+      while(parent[root] >= 0) root = parent[root];
+      while(parent[x] >= 0){ const next = parent[x]; parent[x] = root; x = next; }
+      return root;
+    }
+    function union(a, b){
+      a = find(a); b = find(b);
+      if(a === b) return;
+      if(parent[a] > parent[b]){ const t = a; a = b; b = t; }
+      parent[a] += parent[b];
+      parent[b] = a;
+    }
+    for(let y = 0; y < h; y++){
+      for(let x = 0; x < w; x++){
+        const idx = y * w + x;
+        if(!isRed[idx]) continue;
+        if(x + 1 < w && isRed[idx + 1]) union(idx, idx + 1);
+        if(y + 1 < h && isRed[idx + w]) union(idx, idx + w);
+      }
+    }
+
+    const boxes = new Map();
+    for(let y = 0; y < h; y++){
+      for(let x = 0; x < w; x++){
+        const idx = y * w + x;
+        if(!isRed[idx]) continue;
+        const root = find(idx);
+        let box = boxes.get(root);
+        if(!box){ box = { minX: x, maxX: x, minY: y, maxY: y, count: 0 }; boxes.set(root, box); }
+        if(x < box.minX) box.minX = x;
+        if(x > box.maxX) box.maxX = x;
+        if(y < box.minY) box.minY = y;
+        if(y > box.maxY) box.maxY = y;
+        box.count++;
+      }
+    }
+
+    const lines = [];
+    boxes.forEach(box => {
+      const bw = box.maxX - box.minX + 1;
+      const bh = box.maxY - box.minY + 1;
+      const fill = box.count / (bw * bh);
+      if(bw >= 12 && bh <= Math.max(6, bw * 0.4) && bw > bh * 2.2 && fill > 0.18){
+        lines.push({
+          x0: box.minX / scale,
+          x1: box.maxX / scale,
+          y: (box.minY + box.maxY) / 2 / scale
+        });
+      }
+    });
+    return lines;
+  }
+
+  // ---------- Notes ----------
+  function addNote(word){
+    if(notes.some(n => n.word.toLowerCase() === word.toLowerCase() && n.status !== 'err')) return;
+    const idx = notes.length;
+    notes.push({ word, status: 'loading', text: 'Thinking…' });
+    renderNotes();
+    fetchExplanation(word).then(text => {
+      notes[idx] = { word, status: 'done', text };
+      renderNotes();
+    }).catch(() => {
+      notes[idx] = { word, status: 'err', text: "Couldn't fetch an explanation." };
+      renderNotes();
+    });
+  }
+
+  async function fetchExplanation(word){
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 200,
+        messages: [
+          { role: "user", content:
+            `Explain the word or short phrase "${word}" in 1-3 plain, simple sentences, as if for someone reading a page and jotting a quick margin note. If it's an unusual or technical term, briefly define it. If it's a common word, give a short, useful gloss (not a full dictionary entry). No preamble, just the explanation.`
+          }
+        ]
+      })
+    });
+    const data = await response.json();
+    const text = (data.content || []).map(c => c.text || '').join(' ').trim();
+    if(!text) throw new Error('empty');
+    return text;
+  }
+
+  function renderNotes(){
+    const list = $('notes-list');
+    list.innerHTML = '';
+    if(notes.length === 0){
+      list.innerHTML = '<div class="empty-notes">Words you underline will show up here automatically.</div>';
+    }else{
+      notes.slice().reverse().forEach(n => {
+        const div = document.createElement('div');
+        div.className = 'note';
+        const bodyClass = n.status === 'loading' ? 'loading' : (n.status === 'err' ? 'err' : '');
+        div.innerHTML = `<p class="note-word">${escapeHtml(n.word)}</p><p class="note-body ${bodyClass}">${escapeHtml(n.text)}</p>`;
+        list.appendChild(div);
+      });
+    }
+    $('notes-count').textContent = notes.length;
+    $('notes-tab').classList.toggle('hidden', notes.length === 0);
+  }
+
+  function escapeHtml(s){
+    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function openDrawer(){ $('notes-drawer').classList.add('open'); }
+  function closeDrawer(){ $('notes-drawer').classList.remove('open'); }
+  $('notes-tab').addEventListener('click', openDrawer);
+  $('drawer-close').addEventListener('click', closeDrawer);
+})();
+</script>
+</body>
+</html>
